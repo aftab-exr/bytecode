@@ -17,6 +17,7 @@ try{state=JSON.parse(localStorage.getItem(key))||state}catch{toast('Storage unav
 function save(){try{localStorage.setItem(key,JSON.stringify(state))}catch{alert('Storage unavailable. Use My data to export before leaving.')}}
 const pad=(n,width=2)=>String(n).padStart(width,'0'), solved=p=>(state.q[p.id]?.s||0)>=3, chapter=i=>problems.filter(p=>p.ch===i), done=i=>!!state.c[i]?.done
 function day(){let d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000)}
+const reviewDays=[1,3,7,14,30,60,90], reviewTasks=['Rewrite without notes.','Solve from scratch and explain time and space complexity.','Identify the pattern without hints; test edge cases.','Solve under interview conditions without assistance.','Complete a blind recall test and explain alternatives.','Test long-term retention without notes.','Final mastery test: solve and justify correctness and complexity.'];
 const due=p=>!!state.q[p.id]?.due&&state.q[p.id].due<=day()
 function art(i){
 const mark=['O(n)','[ ]','Aa','#','↔','▤','Σ','⇅','½','∞','≡','▦','Y','▲','{ }','⋈','⌁','★','ƒ','xy','01','T'][i]
@@ -72,7 +73,7 @@ function showRows(ps){
 }
 function setStatus(id,s){
  const r=state.q[id]||{}
- state.q[id]={...r,s,due:s&&s!==4?day()+1:null,step:0}
+ state.q[id]={...r,s,due:s&&s!==4?day()+1:null,step:0,reviewStart:day()}
  save();refresh()
 }
 function popup(tag,t,html){
@@ -80,7 +81,7 @@ function popup(tag,t,html){
 }
 function detail(id){
  let p=catalog[id-1],r=state.q[id]||{}
- popup(codeFor(p)+' / '+(p.phase?p.group:chapters[p.ch].name),p.title,'<p>'+p.desc+'</p><details><summary>Show a hint</summary>'+p.hint+'</details><div class="actions"><a target="_blank" rel="noopener" class="btn small lime" href="'+p.url+'">Solve on '+p.src+icon('open')+'</a><select id="choice" aria-label="Problem status">'+opts(statuses,statuses[r.s||0])+'</select></div><label for="notes">Practice journal</label><textarea id="notes" maxlength="5000" placeholder="Pattern, complexity, mistakes and edge cases…"></textarea><p class="sub" id="next"></p><div class="actions"><button class="btn small lime" id="saveNote">Save changes</button>'+(r.due?'<button class="btn small" id="reviewed">Log review</button>':'')+'</div>')
+ popup(codeFor(p)+' / '+(p.phase?p.group:chapters[p.ch].name),p.title,'<p>'+p.desc+'</p><details><summary>Show a hint</summary>'+p.hint+'</details><div class="actions"><a target="_blank" rel="noopener" class="btn small lime" href="'+p.url+'">Solve on '+p.src+icon('open')+'</a><select id="choice" aria-label="Problem status">'+opts(statuses,statuses[r.s||0])+'</select></div><label for="notes">Practice journal</label><textarea id="notes" maxlength="5000" placeholder="Pattern, complexity, mistakes and edge cases…"></textarea><p class="sub" id="next"></p><div class="actions"><button class="btn small lime" id="saveNote">Save changes</button>'+(r.due?'<button class="btn small" id="reviewed">Passed review</button><button class="btn small" id="retryReview">Need more practice</button>':'')+'</div>')
  if(p.original){
   const previous=state.q[p.original]||{}
   const info=document.createElement('details')
@@ -90,15 +91,15 @@ function detail(id){
   $('notes').after(info)
  }
  $('notes').value=r.note||''
- $('next').textContent=r.due?'Review '+(due(p)?'due now':new Date(r.due*86400000).toISOString().slice(0,10))+' · Log a review after a successful retry.':'Attempted, With hint and Solved schedule a review tomorrow.'
+ $('next').textContent=r.due?'Review '+(due(p)?'due now':new Date(r.due*86400000).toISOString().slice(0,10))+' · Day '+reviewDays[r.step||0]+': '+reviewTasks[r.step||0]:'Attempted, With hint and Solved schedule a review tomorrow.'
  function submit(review){
   const s=$('choice').selectedIndex
   state.q[id]={...r,note:$('notes').value}
   if(s!==(r.s||0))setStatus(id,s)
-  if(review&&s>0&&s<4&&s===(r.s||0)){let step=Math.min((r.step||0)+1,3);Object.assign(state.q[id],{step,due:day()+[1,3,7,30][step]})}
+  if(review&&s>0&&s<4&&s===(r.s||0)){const old=r.step||0,step=old+1,start=r.reviewStart??(r.due-reviewDays[old]);Object.assign(state.q[id],step>=reviewDays.length?{s:4,due:null,step:old,reviewStart:start}:{step,reviewStart:start,due:Math.max(day()+1,start+reviewDays[step])})}
   save();modal.close();refresh();toast(review?'Review logged':'Changes saved')
  }
- $('saveNote').onclick=()=>submit(false);if($('reviewed'))$('reviewed').onclick=()=>submit(true)
+ $('saveNote').onclick=()=>submit(false);if($('reviewed')){$('reviewed').disabled=!due(p);$('reviewed').onclick=()=>submit(true);$('retryReview').disabled=!due(p);$('retryReview').onclick=()=>{state.q[id]={...r,note:$('notes').value,due:day()+1,reviewStart:r.reviewStart??(r.due-reviewDays[r.step||0])};save();modal.close();refresh();toast('Retry scheduled for tomorrow')}}
 }
 function refresh(){
  if($('query')&&$('rows'))$('query').oninput()
@@ -106,7 +107,7 @@ function refresh(){
 }
 function practice(review,params){
  let names=chapters.slice(1).map(c=>c.name);if(review)names.push('Phase 2 only')
- app.innerHTML=title(review?'Review queue':'Practice problems',review?'Retry after 1, 3, 7 and 30 days between reviews. Open a title to log a review. Mastered problems leave the queue.':'Select a problem name to reveal a hint or save notes. Use the arrow to open the original prompt.')+'<div class="tools">'+search('Find a problem')+[['ch',['All topics',...names]],['type',['All sets','Core','Mock','Extension',...(review?['New','Revisit']:[])]],['level',['All levels','Easy','Medium','Hard']],['status',review?['Due now','Upcoming','All reviews']:['All statuses',...statuses]]].map(([id,a])=>'<select aria-label="'+a[0]+'" id="'+id+'">'+opts(a,params.get(id))+'</select>').join('')+'</div><p class="sub" id="tally"></p><div id="rows"></div>'
+ app.innerHTML=title(review?'Review queue':'Practice problems',review?'Review on days 1, 3, 7, 14, 30, 60 and 90 after your initial attempt. Open a title for its task. Failed reviews repeat tomorrow; passed reviews advance.':'Select a problem name to reveal a hint or save notes. Use the arrow to open the original prompt.')+'<div class="tools">'+search('Find a problem')+[['ch',['All topics',...names]],['type',['All sets','Core','Mock','Extension',...(review?['New','Revisit']:[])]],['level',['All levels','Easy','Medium','Hard']],['status',review?['Due now','Upcoming','All reviews']:['All statuses',...statuses]]].map(([id,a])=>'<select aria-label="'+a[0]+'" id="'+id+'">'+opts(a,params.get(id))+'</select>').join('')+'</div>'+(review?'<section class="panel"><h3>How to practice spaced repetition</h3><p class="sub">Day 0: understand, solve and journal the pattern. Always attempt before opening hints. Pass only when you can solve independently and explain complexity.</p>'+reviewDays.map((d,i)=>'<p class="sub"><b>Day '+d+'</b> — '+reviewTasks[i]+'</p>').join('')+'</section>':'')+'<p class="sub" id="tally"></p><div id="rows"></div>'
  function list(){
  let f=(review?catalog:problems).filter(p=>[codeFor(p),p.title,p.src,p.group||''].join(' ').toLowerCase().includes($('query').value.trim().toLowerCase())&&(!$('ch').selectedIndex||($('ch').value==='Phase 2 only'?p.phase:p.ch===$('ch').selectedIndex))&&(!$('type').selectedIndex||p.priority===$('type').value)&&(!$('level').selectedIndex||p.level===$('level').value))
  if(review)f=f.filter(p=>state.q[p.id]?.due&&[due(p),!due(p),true][$('status').selectedIndex]).sort((a,b)=>state.q[a.id].due-state.q[b.id].due)
@@ -135,8 +136,8 @@ function backup(){
    const d=JSON.parse(await file.text()),out={c:{},q:{}},check=x=>{if(!x)throw Error()},valid=(v,max)=>Number.isInteger(v)&&v>=0&&v<=max
    check(d.version===1&&d.q?.constructor===Object&&d.c?.constructor===Object)
    for(const [k,v] of Object.entries(d.q)){
-    check(String(+k)===k&&+k>0&&valid(+k,catalog.length)&&valid(v.s??0,4)&&valid(v.due??0,100000)&&valid(v.step??0,3)&&typeof(v.note??'')==='string'&&(v.note??'').length<=5000)
-    out.q[k]={s:v.s??0,due:v.due||null,step:v.step??0,note:v.note??''}
+    check(String(+k)===k&&+k>0&&valid(+k,catalog.length)&&valid(v.s??0,4)&&valid(v.due??0,100000)&&valid(v.step??0,6)&&valid(v.reviewStart??0,100000)&&typeof(v.note??'')==='string'&&(v.note??'').length<=5000)
+    out.q[k]={s:v.s??0,due:v.due||null,step:v.step??0,reviewStart:v.reviewStart??undefined,note:v.note??''}
    }
    for(const [k,v] of Object.entries(d.c)){
     check(String(+k)===k&&valid(+k,21)&&valid(v.score??0,20)&&Array.isArray(v.lessons??[])&&(v.lessons??[]).every(x=>valid(x,1)))
